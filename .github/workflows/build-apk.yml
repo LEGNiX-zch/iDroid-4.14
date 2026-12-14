@@ -63,6 +63,30 @@ jobs:
           echo "--- patched reserve_all() ---"
           sed -n '/static bool fixed_noreplace_supported/,/^void reserve_all/p' src/kernel/vm.cpp | head -5
 
+      - name: GPU sources
+        working-directory: src
+        run: |
+          set -euo pipefail
+          scripts/gpu-sources.sh
+          cd work/src/reims-vgpu
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+
+      - name: "Probe: let the floor list every missing extension"
+        working-directory: src
+        run: |
+          set -euo pipefail
+          printf '%s' 'cCA9ICd3b3JrL3NyYy9tZXRhbDJ2dWxrYW4vY3JhdGVzL21ldGFsMnZ1bGthbi1ydW50aW1lL3NyYy9mbG9vci5ycycKcyA9IG9wZW4ocCkucmVhZCgpCgpvbGRfcXVlcnkgPSAiIiIgICAgICAgIGlmIHZlcnNpb24gPCBWRVJTSU9OIHsKICAgICAgICAgICAgcmV0dXJuIHF1ZXJpZWQ7CiAgICAgICAgfQoiIiIKbmV3X3F1ZXJ5ID0gIiIiICAgICAgICBpZiB2ZXJzaW9uIDwgVkVSU0lPTiB7CiAgICAgICAgICAgIC8vIGlkcm9pZCBwcm9iZTogbGlzdCB0aGUgZGV2aWNlJ3MgZXh0ZW5zaW9ucyBhbnl3YXksIHNvIGFuIG9sZGVyIGRyaXZlcgogICAgICAgICAgICAvLyBjYW4gYmUganVkZ2VkIG9uIHdoYXQgaXQgaGFzIGluc3RlYWQgb2Ygb24gaXRzIHZlcnNpb24gYWxvbmUuCiAgICAgICAgICAgIHF1ZXJpZWQuZXh0ZW5zaW9ucyA9IGluc3RhbmNlCiAgICAgICAgICAgICAgICAuZW51bWVyYXRlX2RldmljZV9leHRlbnNpb25fcHJvcGVydGllcyhwaHlzaWNhbCkKICAgICAgICAgICAgICAgIC51bndyYXBfb3JfZGVmYXVsdCgpCiAgICAgICAgICAgICAgICAuaXRlcigpCiAgICAgICAgICAgICAgICAuZmlsdGVyX21hcCh8ZXh0ZW5zaW9ufCBleHRlbnNpb24uZXh0ZW5zaW9uX25hbWVfYXNfY19zdHIoKS5vaygpKQogICAgICAgICAgICAgICAgLm1hcChDU3RyOjp0b19vd25lZCkKICAgICAgICAgICAgICAgIC5jb2xsZWN0KCk7CiAgICAgICAgICAgIHJldHVybiBxdWVyaWVkOwogICAgICAgIH0KIiIiCmFzc2VydCBvbGRfcXVlcnkgaW4gcywgJ3F1ZXJ5IGdhdGUgbm90IGZvdW5kJwpzID0gcy5yZXBsYWNlKG9sZF9xdWVyeSwgbmV3X3F1ZXJ5LCAxKQoKb2xkX2RlY2lkZSA9ICIiIiAgICBpZiBkZXZpY2UudmVyc2lvbiA8IFZFUlNJT04gewogICAgICAgIHJldHVybiBFcnIoQmVsb3dGbG9vciB7CiAgICAgICAgICAgIG1pc3Npbmc6IHZlYyFbTWlzc2luZzo6VmVyc2lvbihkZXZpY2UudmVyc2lvbildLAogICAgICAgIH0pOwogICAgfQoiIiIKbmV3X2RlY2lkZSA9ICIiIiAgICBpZiBkZXZpY2UudmVyc2lvbiA8IFZFUlNJT04gewogICAgICAgIGxldCBtdXQgbWlzc2luZyA9IHZlYyFbTWlzc2luZzo6VmVyc2lvbihkZXZpY2UudmVyc2lvbildOwogICAgICAgIGZvciAmZXh0ZW5zaW9uIGluIERFVklDRV9FWFRFTlNJT05TIHsKICAgICAgICAgICAgaWYgIWRldmljZQogICAgICAgICAgICAgICAgLmV4dGVuc2lvbnMKICAgICAgICAgICAgICAgIC5pdGVyKCkKICAgICAgICAgICAgICAgIC5hbnkofG5hbWV8IG5hbWUuYXNfY19zdHIoKSA9PSBleHRlbnNpb24pCiAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgIG1pc3NpbmcucHVzaChNaXNzaW5nOjpFeHRlbnNpb24oZXh0ZW5zaW9uKSk7CiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICAgICAgcmV0dXJuIEVycihCZWxvd0Zsb29yIHsgbWlzc2luZyB9KTsKICAgIH0KIiIiCmFzc2VydCBvbGRfZGVjaWRlIGluIHMsICdkZWNpZGUgZ2F0ZSBub3QgZm91bmQnCnMgPSBzLnJlcGxhY2Uob2xkX2RlY2lkZSwgbmV3X2RlY2lkZSwgMSkKb3BlbihwLCAndycpLndyaXRlKHMpCnByaW50KCdmbG9vci5ycyBwYXRjaGVkOiB2ZXJzaW9uICsgbWlzc2luZyBleHRlbnNpb25zJykK' | base64 -d > /tmp/probe_floor.py
+          python3 /tmp/probe_floor.py
+
+      - name: GPU library and host
+        working-directory: src
+        run: JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh lib host
+
+      - name: Metal bundle (iOS)
+        working-directory: src
+        run: scripts/build-gpu.sh bundle || echo "::warning::Metal bundle skipped"
+
       - name: Build ikernel
         working-directory: src
         run: scripts/build.sh
