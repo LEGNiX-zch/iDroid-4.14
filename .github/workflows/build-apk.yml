@@ -1,0 +1,86 @@
+name: build-apk
+
+# Builds an APK from upstream tiann/iDroid with this repo's kernel/vm.cpp applied.
+# The iOS-side pieces (audio driver, DNS bridge, IPA installer, Metal bundle) are built
+# with Xcode, so this runs on a macOS runner.
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "iDroid tag or branch to build"
+        required: true
+        default: "v0.7.1"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tool versions
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Android SDK and NDK 29
+        run: |
+          set -euo pipefail
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSL -o cmdline.zip https://dl.google.com/android/repository/commandlinetools-mac-11076708_latest.zip
+          unzip -q cmdline.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          export ANDROID_HOME="$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+          {
+            echo "ANDROID_HOME=$SDK"
+            echo "ANDROID_SDK_ROOT=$SDK"
+            echo "ANDROID_NDK=$SDK/ndk/29.0.14206865"
+          } >> "$GITHUB_ENV"
+
+      - name: Clone upstream and apply the 4.14 change
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${{ inputs.upstream_ref }}" \
+            https://github.com/tiann/iDroid.git src
+          cp kernel/vm.cpp src/kernel/vm.cpp
+          echo "--- patched reserve_all() ---"
+          sed -n '/static bool fixed_noreplace_supported/,/^void reserve_all/p' src/kernel/vm.cpp | head -5
+
+      - name: Build ikernel
+        working-directory: src
+        run: scripts/build.sh
+
+      - name: Build the APK
+        working-directory: src
+        run: scripts/build-apk.sh
+
+      - name: Collect artifacts
+        if: always()
+        run: |
+          mkdir -p out
+          find src/build -name '*.apk' -exec cp {} out/ \; 2>/dev/null || true
+          ls -l out || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idroid-apk-${{ inputs.upstream_ref }}
+          path: out/
+          if-no-files-found: warn
