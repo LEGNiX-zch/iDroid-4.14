@@ -85,7 +85,14 @@ jobs:
 
       - name: Metal bundle (iOS)
         working-directory: src
-        run: scripts/build-gpu.sh bundle || echo "::warning::Metal bundle skipped"
+        run: |
+          set -uo pipefail
+          if scripts/build-gpu.sh bundle; then
+            echo "Metal bundle built"
+          else
+            echo "::warning::Metal bundle failed (Xcode version); packing the GPU libs anyway"
+            mkdir -p build/gpu/bundle/reims-graphics.bundle
+          fi
 
       - name: Build ikernel
         working-directory: src
