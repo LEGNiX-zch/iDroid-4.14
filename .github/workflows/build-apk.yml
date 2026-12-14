@@ -67,9 +67,34 @@ jobs:
         working-directory: src
         run: scripts/build.sh
 
+      - name: Build the iOS pieces (camera, audio, IPA installer, DNS bridge)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          scripts/build-camera.sh
+          scripts/build-audio.sh
+          scripts/build-installer.sh
+          scripts/build-dns.sh
+
+      - name: Signing key
+        working-directory: src
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          mkdir -p build
+          if [ -n "${KEYSTORE:-}" ]; then
+            echo "$KEYSTORE" | base64 --decode > build/debug.keystore
+          else
+            echo "::warning::no ANDROID_KEYSTORE secret: build-apk.sh signs with a key made for this run"
+          fi
+
       - name: Build the APK
         working-directory: src
-        run: scripts/build-apk.sh
+        run: |
+          set -euo pipefail
+          scripts/build-apk.sh | tee build/apk.log
+          echo "--- parts build-apk.sh reported missing ---"
+          grep '^build-apk.sh: no' build/apk.log || echo "(none)"
 
       - name: Collect artifacts
         if: always()
