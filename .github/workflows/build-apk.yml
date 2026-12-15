@@ -49,7 +49,7 @@ jobs:
           mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
           export ANDROID_HOME="$SDK"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          for pkg in "platform-tools" "platforms;android-36" "platforms;android-37" \
+          for pkg in "platform-tools" "platforms;android-36" "platforms;android-37.0" \
                      "build-tools;36.0.0" "build-tools;37.0.0" "ndk;29.0.14206865"; do
             (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "$pkg" >/dev/null || echo "::warning::sdkmanager failed: $pkg"
           done
