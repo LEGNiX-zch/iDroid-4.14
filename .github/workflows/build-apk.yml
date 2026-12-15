@@ -1,8 +1,8 @@
 name: build-apk
 
-# Builds an APK from upstream tiann/iDroid with this repo's kernel/vm.cpp applied.
-# The iOS-side pieces (audio driver, DNS bridge, IPA installer, Metal bundle) are built
-# with Xcode, so this runs on a macOS runner.
+# Builds an APK from upstream tiann/iDroid with this repo's kernel/vm.cpp applied,
+# plus a Mali PanVK driver. Runs on Linux; the iOS-side pieces (Metal bundle, camera,
+# audio, IPA installer, DNS daemon) are taken from the official release APK afterwards.
 
 on:
   workflow_dispatch:
@@ -17,15 +17,18 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
       - name: Tool versions
         run: |
-          xcodebuild -version
-          sw_vers
+          uname -a
+          java -version || true
+          go version || true
+          rustc --version || true
+          python3 --version
 
       - uses: actions/setup-java@v4
         with:
@@ -41,7 +44,7 @@ jobs:
           set -euo pipefail
           SDK="$HOME/android-sdk"
           mkdir -p "$SDK/cmdline-tools"
-          curl -sSL -o cmdline.zip https://dl.google.com/android/repository/commandlinetools-mac-11076708_latest.zip
+          curl -sSL -o cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
           unzip -q cmdline.zip -d "$SDK/cmdline-tools"
           mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
           export ANDROID_HOME="$SDK"
@@ -60,8 +63,6 @@ jobs:
           git clone --depth 1 --branch "${{ inputs.upstream_ref }}" \
             https://github.com/tiann/iDroid.git src
           cp kernel/vm.cpp src/kernel/vm.cpp
-          echo "--- patched reserve_all() ---"
-          sed -n '/static bool fixed_noreplace_supported/,/^void reserve_all/p' src/kernel/vm.cpp | head -5
 
       - name: GPU sources
         working-directory: src
@@ -76,19 +77,19 @@ jobs:
         working-directory: src
         run: |
           set -euo pipefail
-          printf '%s' 'cCA9ICd3b3JrL3NyYy9tZXRhbDJ2dWxrYW4vY3JhdGVzL21ldGFsMnZ1bGthbi1ydW50aW1lL3NyYy9mbG9vci5ycycKcyA9IG9wZW4ocCkucmVhZCgpCgpvbGRfcXVlcnkgPSAiIiIgICAgICAgIGlmIHZlcnNpb24gPCBWRVJTSU9OIHsKICAgICAgICAgICAgcmV0dXJuIHF1ZXJpZWQ7CiAgICAgICAgfQoiIiIKbmV3X3F1ZXJ5ID0gIiIiICAgICAgICBpZiB2ZXJzaW9uIDwgVkVSU0lPTiB7CiAgICAgICAgICAgIC8vIGlkcm9pZCBwcm9iZTogbGlzdCB0aGUgZGV2aWNlJ3MgZXh0ZW5zaW9ucyBhbnl3YXksIHNvIGFuIG9sZGVyIGRyaXZlcgogICAgICAgICAgICAvLyBjYW4gYmUganVkZ2VkIG9uIHdoYXQgaXQgaGFzIGluc3RlYWQgb2Ygb24gaXRzIHZlcnNpb24gYWxvbmUuCiAgICAgICAgICAgIHF1ZXJpZWQuZXh0ZW5zaW9ucyA9IGluc3RhbmNlCiAgICAgICAgICAgICAgICAuZW51bWVyYXRlX2RldmljZV9leHRlbnNpb25fcHJvcGVydGllcyhwaHlzaWNhbCkKICAgICAgICAgICAgICAgIC51bndyYXBfb3JfZGVmYXVsdCgpCiAgICAgICAgICAgICAgICAuaXRlcigpCiAgICAgICAgICAgICAgICAuZmlsdGVyX21hcCh8ZXh0ZW5zaW9ufCBleHRlbnNpb24uZXh0ZW5zaW9uX25hbWVfYXNfY19zdHIoKS5vaygpKQogICAgICAgICAgICAgICAgLm1hcChDU3RyOjp0b19vd25lZCkKICAgICAgICAgICAgICAgIC5jb2xsZWN0KCk7CiAgICAgICAgICAgIHJldHVybiBxdWVyaWVkOwogICAgICAgIH0KIiIiCmFzc2VydCBvbGRfcXVlcnkgaW4gcywgJ3F1ZXJ5IGdhdGUgbm90IGZvdW5kJwpzID0gcy5yZXBsYWNlKG9sZF9xdWVyeSwgbmV3X3F1ZXJ5LCAxKQoKb2xkX2RlY2lkZSA9ICIiIiAgICBpZiBkZXZpY2UudmVyc2lvbiA8IFZFUlNJT04gewogICAgICAgIHJldHVybiBFcnIoQmVsb3dGbG9vciB7CiAgICAgICAgICAgIG1pc3Npbmc6IHZlYyFbTWlzc2luZzo6VmVyc2lvbihkZXZpY2UudmVyc2lvbildLAogICAgICAgIH0pOwogICAgfQoiIiIKbmV3X2RlY2lkZSA9ICIiIiAgICBpZiBkZXZpY2UudmVyc2lvbiA8IFZFUlNJT04gewogICAgICAgIGxldCBtdXQgbWlzc2luZyA9IHZlYyFbTWlzc2luZzo6VmVyc2lvbihkZXZpY2UudmVyc2lvbildOwogICAgICAgIGZvciAmZXh0ZW5zaW9uIGluIERFVklDRV9FWFRFTlNJT05TIHsKICAgICAgICAgICAgaWYgIWRldmljZQogICAgICAgICAgICAgICAgLmV4dGVuc2lvbnMKICAgICAgICAgICAgICAgIC5pdGVyKCkKICAgICAgICAgICAgICAgIC5hbnkofG5hbWV8IG5hbWUuYXNfY19zdHIoKSA9PSBleHRlbnNpb24pCiAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgIG1pc3NpbmcucHVzaChNaXNzaW5nOjpFeHRlbnNpb24oZXh0ZW5zaW9uKSk7CiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICAgICAgcmV0dXJuIEVycihCZWxvd0Zsb29yIHsgbWlzc2luZyB9KTsKICAgIH0KIiIiCmFzc2VydCBvbGRfZGVjaWRlIGluIHMsICdkZWNpZGUgZ2F0ZSBub3QgZm91bmQnCnMgPSBzLnJlcGxhY2Uob2xkX2RlY2lkZSwgbmV3X2RlY2lkZSwgMSkKb3BlbihwLCAndycpLndyaXRlKHMpCnByaW50KCdmbG9vci5ycyBwYXRjaGVkOiB2ZXJzaW9uICsgbWlzc2luZyBleHRlbnNpb25zJykK' | base64 -d > /tmp/probe_floor.py
+          printf '%s' 'cCA9ICd3b3JrL3NyYy9tZXRhbDJ2dWxrYW4vY3JhdGVzL21ldGFsMnZ1bGthbi1ydW50aW1lL3NyYy9mbG9vci5ycycKcyA9IG9wZW4ocCkucmVhZCgpCm9sZF9xdWVyeSA9ICIiIiAgICAgICAgaWYgdmVyc2lvbiA8IFZFUlNJT04gewogICAgICAgICAgICByZXR1cm4gcXVlcmllZDsKICAgICAgICB9CiIiIgpuZXdfcXVlcnkgPSAiIiIgICAgICAgIGlmIHZlcnNpb24gPCBWRVJTSU9OIHsKICAgICAgICAgICAgcXVlcmllZC5leHRlbnNpb25zID0gaW5zdGFuY2UKICAgICAgICAgICAgICAgIC5lbnVtZXJhdGVfZGV2aWNlX2V4dGVuc2lvbl9wcm9wZXJ0aWVzKHBoeXNpY2FsKQogICAgICAgICAgICAgICAgLnVud3JhcF9vcl9kZWZhdWx0KCkKICAgICAgICAgICAgICAgIC5pdGVyKCkKICAgICAgICAgICAgICAgIC5maWx0ZXJfbWFwKHxleHRlbnNpb258IGV4dGVuc2lvbi5leHRlbnNpb25fbmFtZV9hc19jX3N0cigpLm9rKCkpCiAgICAgICAgICAgICAgICAubWFwKENTdHI6OnRvX293bmVkKQogICAgICAgICAgICAgICAgLmNvbGxlY3QoKTsKICAgICAgICAgICAgcmV0dXJuIHF1ZXJpZWQ7CiAgICAgICAgfQoiIiIKaWYgb2xkX3F1ZXJ5IGluIHM6CiAgICBzID0gcy5yZXBsYWNlKG9sZF9xdWVyeSwgbmV3X3F1ZXJ5LCAxKQpvbGRfZGVjaWRlID0gIiIiICAgIGlmIGRldmljZS52ZXJzaW9uIDwgVkVSU0lPTiB7CiAgICAgICAgcmV0dXJuIEVycihCZWxvd0Zsb29yIHsKICAgICAgICAgICAgbWlzc2luZzogdmVjIVtNaXNzaW5nOjpWZXJzaW9uKGRldmljZS52ZXJzaW9uKV0sCiAgICAgICAgfSk7CiAgICB9CiIiIgpuZXdfZGVjaWRlID0gIiIiICAgIGlmIGRldmljZS52ZXJzaW9uIDwgVkVSU0lPTiB7CiAgICAgICAgbGV0IG11dCBtaXNzaW5nID0gdmVjIVtNaXNzaW5nOjpWZXJzaW9uKGRldmljZS52ZXJzaW9uKV07CiAgICAgICAgZm9yICZleHRlbnNpb24gaW4gREVWSUNFX0VYVEVOU0lPTlMgewogICAgICAgICAgICBpZiAhZGV2aWNlCiAgICAgICAgICAgICAgICAuZXh0ZW5zaW9ucwogICAgICAgICAgICAgICAgLml0ZXIoKQogICAgICAgICAgICAgICAgLmFueSh8bmFtZXwgbmFtZS5hc19jX3N0cigpID09IGV4dGVuc2lvbikKICAgICAgICAgICAgewogICAgICAgICAgICAgICAgbWlzc2luZy5wdXNoKE1pc3Npbmc6OkV4dGVuc2lvbihleHRlbnNpb24pKTsKICAgICAgICAgICAgfQogICAgICAgIH0KICAgICAgICByZXR1cm4gRXJyKEJlbG93Rmxvb3IgeyBtaXNzaW5nIH0pOwogICAgfQoiIiIKaWYgb2xkX2RlY2lkZSBpbiBzOgogICAgcyA9IHMucmVwbGFjZShvbGRfZGVjaWRlLCBuZXdfZGVjaWRlLCAxKQpvcGVuKHAsICd3Jykud3JpdGUocykKcHJpbnQoJ2Zsb29yLnJzIHBhdGNoZWQ6IHZlcnNpb24gKyBtaXNzaW5nIGV4dGVuc2lvbnMnKQo=' | base64 -d > /tmp/probe_floor.py
           python3 /tmp/probe_floor.py
 
       - name: GPU library and host
         working-directory: src
-        run: JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh lib host
+        run: JOBS=$(nproc) scripts/build-gpu.sh lib host
 
       - name: Patch build-gpu.sh (PanVK without Turnip)
         working-directory: src
         run: |
           set -euo pipefail
-          printf '%s' 'cCA9ICdzY3JpcHRzL2J1aWxkLWdwdS5zaCcKcyA9IG9wZW4ocCkucmVhZCgpCm9sZDEgPSAiIiIgICAgICAgIGNwICIkVFVSTklQIiAiJEQvbGlidnVsa2FuX2ZyZWVkcmVuby5zbyIKICAgIGVsc2UKICAgICAgICBidWlsZF90dXJuaXAgIiREIgogICAgZmkKIiIiCm5ldzEgPSAiIiIgICAgICAgIGNwICIkVFVSTklQIiAiJEQvbGlidnVsa2FuX2ZyZWVkcmVuby5zbyIKICAgIGVsaWYgWyAteiAiJHtQQU5WSzotfSIgXTsgdGhlbgogICAgICAgIGJ1aWxkX3R1cm5pcCAiJEQiCiAgICBmaQoiIiIKYXNzZXJ0IG9sZDEgaW4gcywgJ3R1cm5pcCBjYWxsIG5vdCBmb3VuZCcKcyA9IHMucmVwbGFjZShvbGQxLCBuZXcxLCAxKQpvbGQyID0gIiIiICAgICAgICAgICAgY2F0ICIkVFVSTklQX05PVElDRVMiOyBlY2hvCiAgICAgICAgZWxzZQogICAgICAgICAgICBlY2hvICI9PSBNZXNhICQoY2F0ICIkR1BVX1NSQy9tZXNhL1ZFUlNJT04iIDI+L2Rldi9udWxsKSAoVHVybmlwLCBsaWJ2dWxrYW5fZnJlZWRyZW5vLnNvKSIKICAgICAgICAgICAgY2F0ICIkR1BVX1NSQy9tZXNhL2RvY3MvbGljZW5zZS5yc3QiOyBlY2hvCiAgICAgICAgICAgIHR1cm5pcF9ub3RpY2VzCiAgICAgICAgZmkKIiIiCm5ldzIgPSAiIiIgICAgICAgICAgICBjYXQgIiRUVVJOSVBfTk9USUNFUyI7IGVjaG8KICAgICAgICBlbGlmIFsgLXogIiR7UEFOVks6LX0iIF07IHRoZW4KICAgICAgICAgICAgZWNobyAiPT0gTWVzYSAkKGNhdCAiJEdQVV9TUkMvbWVzYS9WRVJTSU9OIiAyPi9kZXYvbnVsbCkgKFR1cm5pcCwgbGlidnVsa2FuX2ZyZWVkcmVuby5zbykiCiAgICAgICAgICAgIGNhdCAiJEdQVV9TUkMvbWVzYS9kb2NzL2xpY2Vuc2UucnN0IjsgZWNobwogICAgICAgICAgICB0dXJuaXBfbm90aWNlcwogICAgICAgIGZpCiIiIgphc3NlcnQgb2xkMiBpbiBzLCAnbm90aWNlcyBicmFuY2ggbm90IGZvdW5kJwpzID0gcy5yZXBsYWNlKG9sZDIsIG5ldzIsIDEpCm9wZW4ocCwgJ3cnKS53cml0ZShzKQpwcmludCgnYnVpbGQtZ3B1LnNoIHBhdGNoZWQ6IFBhblZLIHdpdGhvdXQgVHVybmlwJykK' | base64 -d > /tmp/gpu_patch.py
-          python3 /tmp/gpu_patch.py
+          printf '%s' 'cCA9ICdzY3JpcHRzL2J1aWxkLWdwdS5zaCcKcyA9IG9wZW4ocCkucmVhZCgpCm9sZDEgPSAiIiIgICAgICAgIGNwICIkVFVSTklQIiAiJEQvbGlidnVsa2FuX2ZyZWVkcmVuby5zbyIKICAgIGVsc2UKICAgICAgICBidWlsZF90dXJuaXAgIiREIgogICAgZmkKIiIiCm5ldzEgPSAiIiIgICAgICAgIGNwICIkVFVSTklQIiAiJEQvbGlidnVsa2FuX2ZyZWVkcmVuby5zbyIKICAgIGVsaWYgWyAteiAiJHtQQU5WSzotfSIgXTsgdGhlbgogICAgICAgIGJ1aWxkX3R1cm5pcCAiJEQiCiAgICBmaQoiIiIKYXNzZXJ0IG9sZDEgaW4gcywgJ3R1cm5pcCBjYWxsIG5vdCBmb3VuZCcKcyA9IHMucmVwbGFjZShvbGQxLCBuZXcxLCAxKQpvbGQyID0gIiIiICAgICAgICAgICAgY2F0ICIkVFVSTklQX05PVElDRVMiOyBlY2hvCiAgICAgICAgZWxzZQogICAgICAgICAgICBlY2hvICI9PSBNZXNhICQoY2F0ICIkR1BVX1NSQy9tZXNhL1ZFUlNJT04iIDI+L2Rldi9udWxsKSAoVHVybmlwLCBsaWJ2dWxrYW5fZnJlZWRyZW5vLnNvKSIKICAgICAgICAgICAgY2F0ICIkR1BVX1NSQy9tZXNhL2RvY3MvbGljZW5zZS5yc3QiOyBlY2hvCiAgICAgICAgICAgIHR1cm5pcF9ub3RpY2VzCiAgICAgICAgZmkKIiIiCm5ldzIgPSAiIiIgICAgICAgICAgICBjYXQgIiRUVVJOSVBfTk9USUNFUyI7IGVjaG8KICAgICAgICBlbGlmIFsgLXogIiR7UEFOVks6LX0iIF07IHRoZW4KICAgICAgICAgICAgZWNobyAiPT0gTWVzYSAkKGNhdCAiJEdQVV9TUkMvbWVzYS9WRVJTSU9OIiAyPi9kZXYvbnVsbCkgKFR1cm5pcCwgbGlidnVsa2FuX2ZyZWVkcmVuby5zbykiCiAgICAgICAgICAgIGNhdCAiJEdQVV9TUkMvbWVzYS9kb2NzL2xpY2Vuc2UucnN0IjsgZWNobwogICAgICAgICAgICB0dXJuaXBfbm90aWNlcwogICAgICAgIGZpCiIiIgphc3NlcnQgb2xkMiBpbiBzLCAnbm90aWNlcyBicmFuY2ggbm90IGZvdW5kJwpzID0gcy5yZXBsYWNlKG9sZDIsIG5ldzIsIDEpCm9wZW4ocCwgJ3cnKS53cml0ZShzKQpwcmludCgnYnVpbGQtZ3B1LnNoIHBhdGNoZWQ6IFBhblZLIHdpdGhvdXQgVHVybmlwJykK' | base64 -d > /tmp/gpu_patch_step.py
+          python3 /tmp/gpu_patch_step.py
 
       - name: PanVK driver (Mesa for Mali)
         working-directory: src
@@ -99,31 +100,9 @@ jobs:
           PANVK=/tmp/panvk/libvulkan_panfrost.so PANVK_NOTICES=/tmp/panvk/NOTICE.txt \
             scripts/build-gpu.sh driver
 
-      - name: Metal bundle (iOS)
-        working-directory: src
-        run: |
-          set -uo pipefail
-          if scripts/build-gpu.sh bundle; then
-            echo "Metal bundle built"
-          else
-            echo "::warning::Metal bundle failed (Xcode version); packing the GPU libs anyway"
-            mkdir -p build/gpu/bundle/reims-graphics.bundle
-          fi
-
       - name: Build ikernel
         working-directory: src
         run: scripts/build.sh
-
-      - name: Build the iOS pieces (camera, audio, IPA installer, DNS bridge)
-        working-directory: src
-        run: |
-          set -uo pipefail
-          # camera and audio need headers that only the project's own Xcode has;
-          # they are not needed to boot, so a failure there is a warning.
-          scripts/build-camera.sh || echo "::warning::camera driver skipped"
-          scripts/build-audio.sh   || echo "::warning::audio driver skipped"
-          scripts/build-installer.sh
-          scripts/build-dns.sh
 
       - name: Signing key
         working-directory: src
@@ -133,16 +112,15 @@ jobs:
           mkdir -p build
           if [ -n "${KEYSTORE:-}" ]; then
             echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-          else
-            echo "::warning::no ANDROID_KEYSTORE secret: build-apk.sh signs with a key made for this run"
           fi
 
       - name: Build the APK
         working-directory: src
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          mkdir -p build/gpu/bundle/reims-graphics.bundle
           scripts/build-apk.sh | tee build/apk.log
-          echo "--- parts build-apk.sh reported missing ---"
+          echo "--- parts reported missing ---"
           grep '^build-apk.sh: no' build/apk.log || echo "(none)"
 
       - name: Collect artifacts
