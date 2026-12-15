@@ -8,14 +8,13 @@
 +#define MAP_FIXED_NOREPLACE 0x100000
 +#endif
 +
+ #include "commpage.h"
  #include "identity.h"
  #include "log.h"
- #include "memobj.h"
-@@ -170,10 +174,61 @@
+@@ -180,10 +184,60 @@
  
  }  // namespace
  
-+
 +// MAP_FIXED_NOREPLACE arrived in Linux 4.17. A vendor kernel older than that (a 4.14
 +// without the stable backport, for one) ignores the flag, so mmap treats the address as
 +// a hint and can return somewhere else. Probe once; where the flag is missing, take the
