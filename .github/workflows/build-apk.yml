@@ -83,6 +83,13 @@ jobs:
         working-directory: src
         run: JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh lib host
 
+      - name: Patch build-gpu.sh (PanVK without Turnip)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          printf '%s' 'cCA9ICdzY3JpcHRzL2J1aWxkLWdwdS5zaCcKcyA9IG9wZW4ocCkucmVhZCgpCm9sZDEgPSAiIiIgICAgICAgIGNwICIkVFVSTklQIiAiJEQvbGlidnVsa2FuX2ZyZWVkcmVuby5zbyIKICAgIGVsc2UKICAgICAgICBidWlsZF90dXJuaXAgIiREIgogICAgZmkKIiIiCm5ldzEgPSAiIiIgICAgICAgIGNwICIkVFVSTklQIiAiJEQvbGlidnVsa2FuX2ZyZWVkcmVuby5zbyIKICAgIGVsaWYgWyAteiAiJHtQQU5WSzotfSIgXTsgdGhlbgogICAgICAgIGJ1aWxkX3R1cm5pcCAiJEQiCiAgICBmaQoiIiIKYXNzZXJ0IG9sZDEgaW4gcywgJ3R1cm5pcCBjYWxsIG5vdCBmb3VuZCcKcyA9IHMucmVwbGFjZShvbGQxLCBuZXcxLCAxKQpvbGQyID0gIiIiICAgICAgICAgICAgY2F0ICIkVFVSTklQX05PVElDRVMiOyBlY2hvCiAgICAgICAgZWxzZQogICAgICAgICAgICBlY2hvICI9PSBNZXNhICQoY2F0ICIkR1BVX1NSQy9tZXNhL1ZFUlNJT04iIDI+L2Rldi9udWxsKSAoVHVybmlwLCBsaWJ2dWxrYW5fZnJlZWRyZW5vLnNvKSIKICAgICAgICAgICAgY2F0ICIkR1BVX1NSQy9tZXNhL2RvY3MvbGljZW5zZS5yc3QiOyBlY2hvCiAgICAgICAgICAgIHR1cm5pcF9ub3RpY2VzCiAgICAgICAgZmkKIiIiCm5ldzIgPSAiIiIgICAgICAgICAgICBjYXQgIiRUVVJOSVBfTk9USUNFUyI7IGVjaG8KICAgICAgICBlbGlmIFsgLXogIiR7UEFOVks6LX0iIF07IHRoZW4KICAgICAgICAgICAgZWNobyAiPT0gTWVzYSAkKGNhdCAiJEdQVV9TUkMvbWVzYS9WRVJTSU9OIiAyPi9kZXYvbnVsbCkgKFR1cm5pcCwgbGlidnVsa2FuX2ZyZWVkcmVuby5zbykiCiAgICAgICAgICAgIGNhdCAiJEdQVV9TUkMvbWVzYS9kb2NzL2xpY2Vuc2UucnN0IjsgZWNobwogICAgICAgICAgICB0dXJuaXBfbm90aWNlcwogICAgICAgIGZpCiIiIgphc3NlcnQgb2xkMiBpbiBzLCAnbm90aWNlcyBicmFuY2ggbm90IGZvdW5kJwpzID0gcy5yZXBsYWNlKG9sZDIsIG5ldzIsIDEpCm9wZW4ocCwgJ3cnKS53cml0ZShzKQpwcmludCgnYnVpbGQtZ3B1LnNoIHBhdGNoZWQ6IFBhblZLIHdpdGhvdXQgVHVybmlwJykK' | base64 -d > /tmp/gpu_patch.py
+          python3 /tmp/gpu_patch.py
+
       - name: PanVK driver (Mesa for Mali)
         working-directory: src
         run: |
