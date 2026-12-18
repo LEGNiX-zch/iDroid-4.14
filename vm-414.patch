@@ -1,17 +1,17 @@
 --- a/kernel/vm.cpp
 +++ b/kernel/vm.cpp
-@@ -16,6 +16,10 @@
+@@ -15,6 +15,10 @@
+ #include <unistd.h>
  
  #include <mutex>
- 
++
 +#ifndef MAP_FIXED_NOREPLACE  // headers older than API 30
 +#define MAP_FIXED_NOREPLACE 0x100000
 +#endif
-+
+ #include <new>
+ 
  #include "commpage.h"
- #include "identity.h"
- #include "log.h"
-@@ -180,10 +184,60 @@
+@@ -176,10 +180,60 @@
  
  }  // namespace
  
