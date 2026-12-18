@@ -10,7 +10,7 @@ on:
       upstream_ref:
         description: "iDroid tag or branch to build"
         required: true
-        default: "v0.9"
+        default: "v0.10"
 
 permissions:
   contents: read
