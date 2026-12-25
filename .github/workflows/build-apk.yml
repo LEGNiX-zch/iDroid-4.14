@@ -1,8 +1,9 @@
-name: build-apk
+name: build-ikernel
 
-# Builds an APK from upstream tiann/iDroid with this repo's kernel/vm.cpp applied,
-# plus a Mali PanVK driver. Runs on Linux; the iOS-side pieces (Metal bundle, camera,
-# audio, IPA installer, DNS daemon) are taken from the official release APK afterwards.
+# Builds ikernel from upstream tiann/iDroid with this repo's kernel/vm.cpp applied
+# (the Linux 4.14 fallback for MAP_FIXED_NOREPLACE). Everything else — GPU libraries,
+# PanVK, assets and the app — comes from the official release APK; only
+# lib/arm64-v8a/libikernel.so is replaced and the APK re-signed.
 
 on:
   workflow_dispatch:
@@ -10,55 +11,36 @@ on:
       upstream_ref:
         description: "iDroid tag or branch to build"
         required: true
-        default: "v0.10"
+        default: "v0.12.0"
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  ikernel:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Tool versions
-        run: |
-          uname -a
-          java -version || true
-          go version || true
-          rustc --version || true
-          python3 --version
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.23'
-
-      - name: Android SDK and NDK 29
+      - name: Android NDK 29
         run: |
           set -euo pipefail
           SDK="$HOME/android-sdk"
-          mkdir -p "$SDK/cmdline-tools"
-          curl -sSL -o cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
-          unzip -q cmdline.zip -d "$SDK/cmdline-tools"
-          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
-          export ANDROID_HOME="$SDK"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          for pkg in "platform-tools" "platforms;android-36" "platforms;android-37.0" \
-                     "build-tools;36.0.0" "build-tools;37.0.0" "ndk;29.0.14206865"; do
-            (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "$pkg" >/dev/null || echo "::warning::sdkmanager failed: $pkg"
-          done
-          (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            mkdir -p "$SDK/cmdline-tools"
+            curl -sSL -o /tmp/cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
+            unzip -q /tmp/cmdline.zip -d "$SDK/cmdline-tools"
+            mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          fi
+          (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
+          test -d "$SDK/ndk/29.0.14206865"
           {
             echo "ANDROID_HOME=$SDK"
             echo "ANDROID_SDK_ROOT=$SDK"
             echo "ANDROID_NDK=$SDK/ndk/29.0.14206865"
           } >> "$GITHUB_ENV"
+          command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
 
       - name: Clone upstream and apply the 4.14 change
         run: |
@@ -67,75 +49,12 @@ jobs:
             https://github.com/tiann/iDroid.git src
           cp kernel/vm.cpp src/kernel/vm.cpp
 
-      - name: GPU sources
-        working-directory: src
-        run: |
-          set -euo pipefail
-          scripts/gpu-sources.sh
-          cd work/src/reims-vgpu
-          rustup toolchain install
-          rustup target add aarch64-linux-android
-
-      - name: "Probe: let the floor list every missing extension"
-        working-directory: src
-        run: |
-          set -euo pipefail
-          printf '%s' 'cCA9ICd3b3JrL3NyYy9tZXRhbDJ2dWxrYW4vY3JhdGVzL21ldGFsMnZ1bGthbi1ydW50aW1lL3NyYy9mbG9vci5ycycKcyA9IG9wZW4ocCkucmVhZCgpCm9sZF9xdWVyeSA9ICIiIiAgICAgICAgaWYgdmVyc2lvbiA8IFZFUlNJT04gewogICAgICAgICAgICByZXR1cm4gcXVlcmllZDsKICAgICAgICB9CiIiIgpuZXdfcXVlcnkgPSAiIiIgICAgICAgIGlmIHZlcnNpb24gPCBWRVJTSU9OIHsKICAgICAgICAgICAgcXVlcmllZC5leHRlbnNpb25zID0gaW5zdGFuY2UKICAgICAgICAgICAgICAgIC5lbnVtZXJhdGVfZGV2aWNlX2V4dGVuc2lvbl9wcm9wZXJ0aWVzKHBoeXNpY2FsKQogICAgICAgICAgICAgICAgLnVud3JhcF9vcl9kZWZhdWx0KCkKICAgICAgICAgICAgICAgIC5pdGVyKCkKICAgICAgICAgICAgICAgIC5maWx0ZXJfbWFwKHxleHRlbnNpb258IGV4dGVuc2lvbi5leHRlbnNpb25fbmFtZV9hc19jX3N0cigpLm9rKCkpCiAgICAgICAgICAgICAgICAubWFwKENTdHI6OnRvX293bmVkKQogICAgICAgICAgICAgICAgLmNvbGxlY3QoKTsKICAgICAgICAgICAgcmV0dXJuIHF1ZXJpZWQ7CiAgICAgICAgfQoiIiIKaWYgb2xkX3F1ZXJ5IGluIHM6CiAgICBzID0gcy5yZXBsYWNlKG9sZF9xdWVyeSwgbmV3X3F1ZXJ5LCAxKQpvbGRfZGVjaWRlID0gIiIiICAgIGlmIGRldmljZS52ZXJzaW9uIDwgVkVSU0lPTiB7CiAgICAgICAgcmV0dXJuIEVycihCZWxvd0Zsb29yIHsKICAgICAgICAgICAgbWlzc2luZzogdmVjIVtNaXNzaW5nOjpWZXJzaW9uKGRldmljZS52ZXJzaW9uKV0sCiAgICAgICAgfSk7CiAgICB9CiIiIgpuZXdfZGVjaWRlID0gIiIiICAgIGlmIGRldmljZS52ZXJzaW9uIDwgVkVSU0lPTiB7CiAgICAgICAgbGV0IG11dCBtaXNzaW5nID0gdmVjIVtNaXNzaW5nOjpWZXJzaW9uKGRldmljZS52ZXJzaW9uKV07CiAgICAgICAgZm9yICZleHRlbnNpb24gaW4gREVWSUNFX0VYVEVOU0lPTlMgewogICAgICAgICAgICBpZiAhZGV2aWNlCiAgICAgICAgICAgICAgICAuZXh0ZW5zaW9ucwogICAgICAgICAgICAgICAgLml0ZXIoKQogICAgICAgICAgICAgICAgLmFueSh8bmFtZXwgbmFtZS5hc19jX3N0cigpID09IGV4dGVuc2lvbikKICAgICAgICAgICAgewogICAgICAgICAgICAgICAgbWlzc2luZy5wdXNoKE1pc3Npbmc6OkV4dGVuc2lvbihleHRlbnNpb24pKTsKICAgICAgICAgICAgfQogICAgICAgIH0KICAgICAgICByZXR1cm4gRXJyKEJlbG93Rmxvb3IgeyBtaXNzaW5nIH0pOwogICAgfQoiIiIKaWYgb2xkX2RlY2lkZSBpbiBzOgogICAgcyA9IHMucmVwbGFjZShvbGRfZGVjaWRlLCBuZXdfZGVjaWRlLCAxKQpvcGVuKHAsICd3Jykud3JpdGUocykKcHJpbnQoJ2Zsb29yLnJzIHBhdGNoZWQ6IHZlcnNpb24gKyBtaXNzaW5nIGV4dGVuc2lvbnMnKQo=' | base64 -d > /tmp/probe_floor.py
-          python3 /tmp/probe_floor.py
-
-      - name: GPU library and host
-        working-directory: src
-        run: JOBS=$(nproc) scripts/build-gpu.sh lib host
-
-      - name: Patch build-gpu.sh (PanVK without Turnip)
-        working-directory: src
-        run: |
-          set -euo pipefail
-          printf '%s' 'cCA9ICdzY3JpcHRzL2J1aWxkLWdwdS5zaCcKcyA9IG9wZW4ocCkucmVhZCgpCm9sZDEgPSAiIiIgICAgICAgIGNwICIkVFVSTklQIiAiJEQvbGlidnVsa2FuX2ZyZWVkcmVuby5zbyIKICAgIGVsc2UKICAgICAgICBidWlsZF90dXJuaXAgIiREIgogICAgZmkKIiIiCm5ldzEgPSAiIiIgICAgICAgIGNwICIkVFVSTklQIiAiJEQvbGlidnVsa2FuX2ZyZWVkcmVuby5zbyIKICAgIGVsaWYgWyAteiAiJHtQQU5WSzotfSIgXTsgdGhlbgogICAgICAgIGJ1aWxkX3R1cm5pcCAiJEQiCiAgICBmaQoiIiIKYXNzZXJ0IG9sZDEgaW4gcywgJ3R1cm5pcCBjYWxsIG5vdCBmb3VuZCcKcyA9IHMucmVwbGFjZShvbGQxLCBuZXcxLCAxKQpvbGQyID0gIiIiICAgICAgICAgICAgY2F0ICIkVFVSTklQX05PVElDRVMiOyBlY2hvCiAgICAgICAgZWxzZQogICAgICAgICAgICBlY2hvICI9PSBNZXNhICQoY2F0ICIkR1BVX1NSQy9tZXNhL1ZFUlNJT04iIDI+L2Rldi9udWxsKSAoVHVybmlwLCBsaWJ2dWxrYW5fZnJlZWRyZW5vLnNvKSIKICAgICAgICAgICAgY2F0ICIkR1BVX1NSQy9tZXNhL2RvY3MvbGljZW5zZS5yc3QiOyBlY2hvCiAgICAgICAgICAgIHR1cm5pcF9ub3RpY2VzCiAgICAgICAgZmkKIiIiCm5ldzIgPSAiIiIgICAgICAgICAgICBjYXQgIiRUVVJOSVBfTk9USUNFUyI7IGVjaG8KICAgICAgICBlbGlmIFsgLXogIiR7UEFOVks6LX0iIF07IHRoZW4KICAgICAgICAgICAgZWNobyAiPT0gTWVzYSAkKGNhdCAiJEdQVV9TUkMvbWVzYS9WRVJTSU9OIiAyPi9kZXYvbnVsbCkgKFR1cm5pcCwgbGlidnVsa2FuX2ZyZWVkcmVuby5zbykiCiAgICAgICAgICAgIGNhdCAiJEdQVV9TUkMvbWVzYS9kb2NzL2xpY2Vuc2UucnN0IjsgZWNobwogICAgICAgICAgICB0dXJuaXBfbm90aWNlcwogICAgICAgIGZpCiIiIgphc3NlcnQgb2xkMiBpbiBzLCAnbm90aWNlcyBicmFuY2ggbm90IGZvdW5kJwpzID0gcy5yZXBsYWNlKG9sZDIsIG5ldzIsIDEpCm9wZW4ocCwgJ3cnKS53cml0ZShzKQpwcmludCgnYnVpbGQtZ3B1LnNoIHBhdGNoZWQ6IFBhblZLIHdpdGhvdXQgVHVybmlwJykK' | base64 -d > /tmp/gpu_patch_step.py
-          python3 /tmp/gpu_patch_step.py
-
-      - name: PanVK driver (Mesa for Mali)
-        working-directory: src
-        run: |
-          set -euo pipefail
-          curl -sSL -o /tmp/panvk.zip https://github.com/JimVulkan/mali-panvk/releases/download/v1.6.0/mali-panvk-27.0.0-devel-r10.zip
-          unzip -o -q /tmp/panvk.zip -d /tmp/panvk
-          PANVK=/tmp/panvk/libvulkan_panfrost.so PANVK_NOTICES=/tmp/panvk/NOTICE.txt \
-            scripts/build-gpu.sh driver
-
       - name: Build ikernel
         working-directory: src
         run: scripts/build.sh
 
-      - name: Signing key
-        working-directory: src
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-        run: |
-          mkdir -p build
-          if [ -n "${KEYSTORE:-}" ]; then
-            echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-          fi
-
-      - name: Build the APK
-        working-directory: src
-        run: |
-          set -uo pipefail
-          mkdir -p build/gpu/bundle/reims-graphics.bundle
-          scripts/build-apk.sh | tee build/apk.log
-          echo "--- parts reported missing ---"
-          grep '^build-apk.sh: no' build/apk.log || echo "(none)"
-
-      - name: Collect artifacts
-        if: always()
-        run: |
-          mkdir -p out
-          find src/build -name '*.apk' -exec cp {} out/ \; 2>/dev/null || true
-          ls -l out || true
-
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: idroid-apk-${{ inputs.upstream_ref }}
-          path: out/
-          if-no-files-found: warn
+          name: ikernel-${{ inputs.upstream_ref }}
+          path: src/build/android/ikernel
+          if-no-files-found: error
