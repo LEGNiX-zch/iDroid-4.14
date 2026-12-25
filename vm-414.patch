@@ -11,7 +11,7 @@
  #include <new>
  
  #include "commpage.h"
-@@ -176,10 +180,60 @@
+@@ -190,10 +194,60 @@
  
  }  // namespace
  
