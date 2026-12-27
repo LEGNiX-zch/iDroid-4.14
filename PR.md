@@ -22,11 +22,9 @@ This probes for the flag once, and where it is missing checks `/proc/self/maps`
 before taking the range with `MAP_FIXED`. `reserve_all()` runs before any thread
 of the guest exists, so the check and the mapping cannot race.
 
-The two helpers were run standalone on the 4.14 device above: the probe reports
-"not supported", the `/proc/self/maps` check finds a mapped range and a hole
-correctly, and `MAP_FIXED` returns the requested base. The file itself was not
-compiled with the NDK here (no toolchain on that device) - a build on the usual
-macOS/Linux setup is still needed.
+The patch was rebuilt against v0.12.0 and built with the NDK in CI; on the
+4.14 device the setup guide then passes the device check, the GPU check (via
+PanVK) and the child-process and battery steps.
 
 With this, the setup check's `kernelMinVersion()` could allow 4.14 instead of
 4.19 for processors without PAuth; probing at runtime, as here, would be better
